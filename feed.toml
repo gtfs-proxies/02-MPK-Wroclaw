@@ -14,6 +14,10 @@ authority = true
 organization_name = "GTFS Proxies"
 url = "https://github.com/gtfs-proxies"
 
+# Stops in OpenStreetMap have the number on their pole, which is the stop_code, as ref.
+[osm]
+stop_code_tag = "ref"
+
 [tables]
 "contracts_ext.txt" = ["contract_id"]
 "control_stops.txt" = ["variant_id", "stop_id"]

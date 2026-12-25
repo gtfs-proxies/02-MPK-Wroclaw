@@ -61,8 +61,8 @@ jobs:
       - name: Install gtfs-feed-builder
         env:
           # Update both together; the checksum is published next to the binary.
-          BUILDER_VERSION: v0.3.1
-          BUILDER_SHA256: "67e4ab90923b07c56b74e6603f77124eb896cb33f865b8bbfd3841fda3731529"
+          BUILDER_VERSION: v0.4.0
+          BUILDER_SHA256: "4724d4c0bc643712e0e89aa5bfa1976b514955c8c911941ee17d5ebf8ffdf576"
         run: |
           BUILDER="/tmp/$FEED_NAME/gtfs-feed-builder"
           curl --fail --silent --show-error --location --retry 3 --max-time 120 \
@@ -96,24 +96,106 @@ jobs:
 
       # The notes list the archives in the feed. The same list means that nothing changed.
       - name: Publish the feed if it uses other archives than the latest release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES=$(jq -r '"Archives in this feed:\n" + ([.archives[].name | "- " + .] | join("\n"))' \
             "/tmp/$FEED_NAME/report.json")
-          LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[].tagName')
-          if [[ -n "$LATEST" ]]; then
-            PUBLISHED=$(gh release view "$LATEST" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | tr -d '\r')
-            if [[ "$PUBLISHED" == "$NOTES" ]]; then
-              echo "Release $LATEST already has these archives"
-              exit 0
-            fi
+          PUBLISHED=
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[].tagName')
+          if [[ -n "$TAG" ]]; then
+            PUBLISHED=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | tr -d '\r')
           fi
-          TAG="$DATE"
-          NUMBER=1
-          while [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; do
-            NUMBER=$((NUMBER + 1))
-            TAG="$DATE.$NUMBER"
-          done
-          gh release create "$TAG" "/tmp/$FEED_NAME/release/$FEED_NAME.zip" \
-            --repo "$GITHUB_REPOSITORY" --target main --title "Release $TAG" --notes "$NOTES" --latest
+          if [[ "$PUBLISHED" == "$NOTES" ]]; then
+            echo "Release $TAG already has these archives"
+          else
+            TAG="$DATE"
+            NUMBER=1
+            while [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; do
+              NUMBER=$((NUMBER + 1))
+              TAG="$DATE.$NUMBER"
+            done
+            gh release create "$TAG" "/tmp/$FEED_NAME/release/$FEED_NAME.zip" \
+              --repo "$GITHUB_REPOSITORY" --target main --title "Release $TAG" --notes "$NOTES" --latest
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if ! grep -qxF "$FEED_NAME-osm-experimental.zip" <<< "$ASSETS"; then
+            echo "incomplete=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The steps below run until the release has its experimental file. If one of them fails,
+      # the normal feed is already published, and the next run tries again.
+
+      # Fails if the published feed differs from the archives.
+      - name: Compare the published feed with the city's archives
+        if: steps.publish.outputs.incomplete == 'true'
+        env:
+          TAG: ${{ steps.publish.outputs.tag }}
+        shell: bash # with pipefail, so that tee does not hide a failure
+        run: |
+          printf '### Release %s compared with the archives\n\n' "$TAG" >> "$GITHUB_STEP_SUMMARY"
+          python3 compare-feeds.py "/tmp/$FEED_NAME/original" \
+            published="/tmp/$FEED_NAME/release/$FEED_NAME.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Download OpenStreetMap
+        id: osm
+        if: steps.publish.outputs.incomplete == 'true'
+        timeout-minutes: 15
+        run: |
+          EXTRACT="/tmp/$FEED_NAME/dolnoslaskie.osm.pbf"
+          # Wait up to four minutes in total if the server refuses connections.
+          RETRY=(--retry 8 --retry-all-errors)
+          # "latest" redirects to a dated file, which has a checksum of its own.
+          URL=$(curl --fail --silent --show-error --location "${RETRY[@]}" --max-time 600 \
+            --output "$EXTRACT" --write-out '%{url_effective}' \
+            https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf)
+          MD5=$(curl --fail --silent --show-error --location "${RETRY[@]}" --max-time 60 "$URL.md5")
+          echo "${MD5%% *}  $EXTRACT" | md5sum --check
+          echo "extract=$EXTRACT" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$URL")" >> "$GITHUB_OUTPUT"
+
+      - name: Build the experimental feed
+        if: steps.publish.outputs.incomplete == 'true'
+        timeout-minutes: 15
+        env:
+          TAG: ${{ steps.publish.outputs.tag }}
+          EXTRACT: ${{ steps.osm.outputs.extract }}
+        run: |
+          REPORT="/tmp/$FEED_NAME/report-osm-experimental.json"
+          # The same options as for the normal feed, and --osm.
+          "/tmp/$FEED_NAME/gtfs-feed-builder" --config feed.toml \
+            --output "/tmp/$FEED_NAME/release/$FEED_NAME-osm-experimental.zip" \
+            --feed-version "$TAG" --keep-past-days 7 --require-days 1 \
+            --report "$REPORT" --osm "$EXTRACT" "/tmp/$FEED_NAME/original/"*.zip
+          jq '.osm' "$REPORT"
+
+      - name: Save the experimental build report
+        if: steps.publish.outputs.incomplete == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-report-osm-experimental
+          path: /tmp/${{ env.FEED_NAME }}/report-osm-experimental.json
+
+      # Unlike the normal feed, this one is not published if it differs from the archives.
+      - name: Compare the experimental feed with the city's archives
+        if: steps.publish.outputs.incomplete == 'true'
+        env:
+          EXTRACT_NAME: ${{ steps.osm.outputs.name }}
+        shell: bash # with pipefail, so that tee does not hide a failure
+        run: |
+          printf '\n### Experimental feed with shapes from %s\n\n' "$EXTRACT_NAME" >> "$GITHUB_STEP_SUMMARY"
+          python3 compare-feeds.py "/tmp/$FEED_NAME/original" \
+            experimental="/tmp/$FEED_NAME/release/$FEED_NAME-osm-experimental.zip" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Add the experimental feed to the release
+        if: steps.publish.outputs.incomplete == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          ARCHIVE="/tmp/$FEED_NAME/release/$FEED_NAME-osm-experimental.zip"
+          gh release upload "$TAG" "$ARCHIVE#Experimental: shapes follow OpenStreetMap" \
+            --repo "$GITHUB_REPOSITORY"
