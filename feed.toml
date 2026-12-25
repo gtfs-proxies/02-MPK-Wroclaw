@@ -1,0 +1,22 @@
+[feed_info]
+publisher_name = "GTFS Proxies (MPK Wrocław)"
+publisher_url = "https://github.com/gtfs-proxies"
+lang = "pl"
+contact_url = "https://github.com/gtfs-proxies/02-MPK-Wroclaw"
+
+[[attribution]]
+organization_name = "UM Wrocław"
+url = "https://open-data.cui.wroclaw.pl/hdb/ft/6/"
+producer = true
+authority = true
+
+[[attribution]]
+organization_name = "GTFS Proxies"
+url = "https://github.com/gtfs-proxies"
+
+[tables]
+"contracts_ext.txt" = ["contract_id"]
+"control_stops.txt" = ["variant_id", "stop_id"]
+"route_types.txt" = ["route_type2_id"]
+"variants.txt" = ["variant_id"]
+"vehicle_types.txt" = ["vehicle_type_id"]
