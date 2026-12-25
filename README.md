@@ -20,5 +20,3 @@ correct older ones. `.github/workflows/download-feeds.yml` runs every night:
 
 `archives.tsv` shows when each archive was first seen here (`first_seen`) and which dates it
 covers. The 15 archives first seen on 2026-12-25 were already on the portal when the log started.
-
-The files in `feed/` are from before this pipeline and are no longer updated.
