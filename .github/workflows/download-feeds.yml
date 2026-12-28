@@ -26,12 +26,12 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.head_ref }}
 
       - name: Restore cached archives
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/${{ env.FEED_NAME }}/original/
           # A saved cache never changes, so every run needs its own key.
@@ -42,7 +42,7 @@ jobs:
         run: bash download.sh
 
       - name: Save archives
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: /tmp/${{ env.FEED_NAME }}/original/
           key: feed-${{ github.run_id }}-${{ github.run_attempt }}
@@ -52,7 +52,7 @@ jobs:
 
       # Before the build, so that a failed build does not delay the log. The commits also keep
       # GitHub from disabling the schedule after 60 days without activity.
-      - uses: stefanzweifel/git-auto-commit-action@v5
+      - uses: stefanzweifel/git-auto-commit-action@v7
         with:
           commit_message: Log new archives
           file_pattern: archives.tsv
@@ -89,7 +89,7 @@ jobs:
           fi
 
       - name: Save the build report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-report
           path: /tmp/${{ env.FEED_NAME }}/report.json
@@ -173,7 +173,7 @@ jobs:
 
       - name: Save the experimental build report
         if: steps.publish.outputs.incomplete == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-report-osm-experimental
           path: /tmp/${{ env.FEED_NAME }}/report-osm-experimental.json
