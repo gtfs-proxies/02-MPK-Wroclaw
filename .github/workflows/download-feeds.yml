@@ -61,8 +61,8 @@ jobs:
       - name: Install gtfs-feed-builder
         env:
           # Update both together; the checksum is published next to the binary.
-          BUILDER_VERSION: v0.4.0
-          BUILDER_SHA256: "4724d4c0bc643712e0e89aa5bfa1976b514955c8c911941ee17d5ebf8ffdf576"
+          BUILDER_VERSION: v0.6.0
+          BUILDER_SHA256: "59073b1efa81ac454f2a7fed65a57595be7288327216307c8f0ac496bf3ac51c"
         run: |
           BUILDER="/tmp/$FEED_NAME/gtfs-feed-builder"
           curl --fail --silent --show-error --location --retry 3 --max-time 120 \
